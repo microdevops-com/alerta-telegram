@@ -47,6 +47,20 @@ DASHBOARD_URL = app.config.get('DASHBOARD_URL', '') \
 
 TELEGRAM_CHAT_ID_PER_CUSTOMER = app.config.get('TELEGRAM_CHAT_ID_PER_CUSTOMER')
 
+# Optional: a customer can have extra chats chosen by alert service,
+# e.g. {'Customer': {'security': '-100123'}}. Checked before TELEGRAM_CHAT_ID_PER_CUSTOMER.
+TELEGRAM_CHAT_ID_PER_CUSTOMER_SERVICE = app.config.get('TELEGRAM_CHAT_ID_PER_CUSTOMER_SERVICE') or {}
+
+
+def chat_id_for(alert):
+    per_service = TELEGRAM_CHAT_ID_PER_CUSTOMER_SERVICE.get(alert.customer) or {}
+    for service in alert.service or []:
+        if service in per_service:
+            return per_service[service]
+    if TELEGRAM_CHAT_ID_PER_CUSTOMER and alert.customer in TELEGRAM_CHAT_ID_PER_CUSTOMER:
+        return TELEGRAM_CHAT_ID_PER_CUSTOMER[alert.customer]
+    return TELEGRAM_CHAT_ID
+
 # use all the same, but telepot.aio.api.set_proxy for async telepot
 if all([TELEGRAM_PROXY, TELEGRAM_PROXY_USERNAME, TELEGRAM_PROXY_PASSWORD]):
     telepot.api.set_proxy(
@@ -152,10 +166,8 @@ class TelegramBot(PluginBase):
         LOG.debug('Telegram: post_receive sendMessage disable_notification=%s', str(disable_notification))
 
         try:
-            if alert.customer in TELEGRAM_CHAT_ID_PER_CUSTOMER:
-                tg_chat_id = TELEGRAM_CHAT_ID_PER_CUSTOMER[alert.customer]
-            else:
-                tg_chat_id = TELEGRAM_CHAT_ID
+            tg_chat_id = chat_id_for(alert)
+            LOG.debug('Telegram: chat for customer %s, service %s: %s', alert.customer, alert.service, tg_chat_id)
             response = self.bot.sendMessage(tg_chat_id,
                                             text,
                                             parse_mode='Markdown',
